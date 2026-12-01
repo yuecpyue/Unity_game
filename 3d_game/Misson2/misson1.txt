@@ -1,0 +1,65 @@
+====================================================================
+階段一 (Phase 1 / 5)：中央氣象署 API 串接、本機備案與 Demo 切換機制
+====================================================================
+
+[角色設定]
+你是一位資深的 Unity 3D 遊戲與數位孿生（Digital Twin）系統架構師，精通 C# 網路非同步請求（UnityWebRequest）、JSON 資料解析（JsonUtility）與 TextMeshPro UI 互動。
+
+[專案背景與避坑規範（請嚴格遵守）]
+1. 開發環境：Unity 3D (URP 渲染管線)，UI 文字統一使用 TextMeshProUGUI（需引入 TMPro 命名空間）。
+2. 中文字型避坑規範（極重要）：Unity TextMeshPro 預設字型無法顯示中文字元（會變成方塊）。所有顯示在畫面上的 UI 文字（包含天氣狀態、按鈕文字、系統提示）必須轉換為英文輸出。
+3. 中央氣象署（CWA）新版 API 規格（嚴禁使用舊版 TEMP 或 HUMD 欄位）：
+   - API 網址格式：https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?Authorization={apiKey}&StationName={stationName}
+   - 注意：測站名稱預設使用「臺北」，不是「台北」。
+   - 必須嚴格對應以下 JSON 第四層結構建立 [System.Serializable] 類別：
+     {
+       "records": {
+         "Station": [
+           {
+             "StationName": "臺北",
+             "ObsTime": { "DateTime": "2026-12-01T10:00:00+08:00" },
+             "WeatherElement": {
+               "Weather": "陰",
+               "AirTemperature": 21.3,
+               "RelativeHumidity": 78
+             }
+           }
+         ]
+       }
+     }
+
+[任務目標：實作階段一（天氣資料通道與雙軌 Demo 驗證系統）]
+請為我撰寫以下兩個 C# 腳本，先專注把即時天氣抓取、屬性倍率計算與 Demo 驗證 UI 跑通：
+
+1. CwaModels.cs
+   - 依據上述 JSON 第四層結構建立對應的 C# 序列化類別（CwaResponse、Records、Station、ObsTime、WeatherElement），欄位名稱與大小寫必須與 JSON 完全一致。
+
+2. WeatherTwinManager.cs
+   - 定義公開列舉：
+     public enum GameWeather { Sunny, Cloudy, Rainy }
+     public enum SkillType { Normal, Water }
+   - Inspector 可調參數：
+     - string apiKey（CWA 授權碼）
+     - string stationName = "臺北"
+     - bool useLocalFile = false（勾選時改從 Application.streamingAssetsPath + "/weather.json" 讀取本機測試檔）
+     - float pollInterval = 300f（定時輪詢間隔，並加上 [ContextMenu("Refresh Now")] 方便在 Inspector 右鍵手動立即刷新）
+     - TextMeshProUGUI weatherStatusText（畫面頂部常駐天氣顯示文字）
+   - 天氣對應屬性倍率邏輯（提供公開方法 public float GetSkillMultiplier(SkillType skillType) 供後續戰鬥系統呼叫）：
+     - 當原始天氣描述包含「雨」：判定為 GameWeather.Rainy，此時 SkillType.Water 倍率為 1.5f，SkillType.Normal 為 1.0f。
+     - 當原始天氣描述包含「陰」或「雲」：判定為 GameWeather.Cloudy，此時 SkillType.Normal 倍率為 1.5f，SkillType.Water 為 1.0f。
+     - 其他情況（包含「晴」）：判定為 GameWeather.Sunny，雙方倍率皆為 1.0f。
+   - 畫面 UI 文字與顏色更新：
+     - 將抓取結果以英文格式化顯示在 weatherStatusText 上，例如：
+       "Station: Taipei | Weather: Rainy | Temp: 21.3C | [BUFF] Water Skill x1.5"
+     - 顏色變化：Rainy 變為青藍色（Color.cyan）、Cloudy 變為亮灰色（new Color(0.8f, 0.8f, 0.8f)）、Sunny 變為黃白色（new Color(1f, 0.95f, 0.7f)）。
+   - 畫面即時 Demo 覆寫機制（極重要，用於無雨天測試與課堂展示）：
+     - 提供四個 Public 方法供 UI 按鈕綁定：
+       1) SetDemoModeOff()：關閉 Demo 模式，重新向 API 或本機 JSON 抓取真實資料。
+       2) SetDemoRainy()：強制鎖定為 Rainy，更新 UI 與 Water x1.5 倍率。
+       3) SetDemoCloudy()：強制鎖定為 Cloudy，更新 UI 與 Normal x1.5 倍率。
+       4) SetDemoSunny()：強制鎖定為 Sunny，更新 UI 與 x1.0 倍率。
+
+[輸出要求]
+1. 提供完整、無報錯的 CwaModels.cs 與 WeatherTwinManager.cs 程式碼（請加上繁體中文註解）。
+2. 提供一份本機測試用的 weather.json 範例內容，並說明存放路徑。
+3. 提供在 Unity 場景中建立 Canvas、頂部天氣文字、四顆 Demo 測試按鈕並測試通過的逐步操作清單。

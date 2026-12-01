@@ -1,104 +1,124 @@
+using System;
 using UnityEngine;
 
 /// <summary>
-/// 投射物腳本 (水手裡劍 Water Shuriken)
-/// 掛載於水手裡劍 Prefab 上，生成後直線飛向目標敵人，命中時造成傷害並銷毀自身
+/// 階段三：水系投射物腳本 (Projectile，例如：水手裡劍)
+/// 飛行時繞自身 Y 軸高速旋轉，直線飛向目標敵人中心點（高度 +0.8f），
+/// 抵達目標距離小於 0.4f 時觸發擊中回呼並銷毀自身。
 /// </summary>
 public class Projectile : MonoBehaviour
 {
-    [Header("=== 投射物飛行設定 ===")]
-    [Tooltip("飛行速度")]
-    [SerializeField] private float speed = 16f;
+    [Header("=== 投射物飛行與自轉設定 ===")]
+    [Tooltip("投射物直線飛行速度")]
+    [SerializeField] private float speed = 18f;
 
-    [Tooltip("命中判定距離 (到達此距離視為命中)")]
-    [SerializeField] private float hitDistance = 0.6f;
+    [Tooltip("判定命中的目標距離閾值（小於此距離即視為擊中）")]
+    [SerializeField] private float hitDistance = 0.4f;
 
-    [Tooltip("最長存在時間 (秒)，避免沒打中卡在場景中")]
-    [SerializeField] private float maxLifeTime = 5f;
+    [Tooltip("目標受擊中心高度偏移量（避免瞄準腳底地板）")]
+    [SerializeField] private float targetHeightOffset = 0.8f;
 
-    [Tooltip("自轉速度 (度/秒)，營造手裡劍高速旋轉感")]
+    [Tooltip("繞自身 Y 軸高速自轉速度（度/秒）")]
     [SerializeField] private float rotationSpeed = 1080f;
 
-    [Tooltip("旋轉軸向 (通常為 Z 或 Y 軸，預設沿著自身前進軸旋轉)")]
-    [SerializeField] private Vector3 rotationAxis = Vector3.forward;
+    [Tooltip("自轉軸向（預設為自身 Y 軸）")]
+    [SerializeField] private Vector3 rotationAxis = Vector3.up;
 
-    private BattleUnit targetUnit;
-    private int damage = 25;
-    private System.Action onHitCallback;
+    [Tooltip("最長存活時間（秒），防止異常情況下殘留於場景")]
+    [SerializeField] private float maxLifeTime = 5f;
+
+    private Transform targetTransform;
+    private BattleUnit legacyTargetUnit;
+    private int legacyDamage = 0;
+    private Action onHitCallback;
     private bool hasHit = false;
 
     /// <summary>
-    /// 初始化投射物目標、傷害與命中回調
+    /// 初始化水系投射物（階段三標準介面：僅負責飛行與擊中回呼，傷害由 BattleUnit 結算）
     /// </summary>
-    public void Initialize(BattleUnit target, int dmg, System.Action onHit = null)
+    /// <param name="target">目標 Transform</param>
+    /// <param name="onHit">抵達目標時觸發的回呼</param>
+    public void Initialize(Transform target, Action onHit)
     {
-        this.targetUnit = target;
-        this.damage = dmg;
-        this.onHitCallback = onHit;
+        targetTransform = target;
+        legacyTargetUnit = null;
+        legacyDamage = 0;
+        onHitCallback = onHit;
+        hasHit = false;
+        Destroy(gameObject, maxLifeTime);
+    }
+
+    /// <summary>
+    /// 舊版相容初始化介面（供既有 BattleSystem 呼叫）
+    /// </summary>
+    public void Initialize(BattleUnit target, int dmg, Action onHit = null)
+    {
+        targetTransform = target != null ? target.transform : null;
+        legacyTargetUnit = target;
+        legacyDamage = dmg;
+        onHitCallback = onHit;
+        hasHit = false;
         Destroy(gameObject, maxLifeTime);
     }
 
     private void Update()
     {
-        if (hasHit) return;
+        if (hasHit)
+        {
+            return;
+        }
 
-        // 手裡劍自轉效果
+        // 繞自身 Y 軸高速旋轉
         transform.Rotate(rotationAxis, rotationSpeed * Time.deltaTime, Space.Self);
 
-        // 若目標已不存在，銷毀投射物
-        if (targetUnit == null)
+        // 若目標已不存在，直接銷毀並觸發回呼避免協程卡死
+        if (targetTransform == null)
         {
+            onHitCallback?.Invoke();
             Destroy(gameObject);
             return;
         }
 
-        // 計算目標受擊中心點 (稍微往上提高 0.8 公尺至胸腹部)
-        Vector3 targetCenter = targetUnit.transform.position + Vector3.up * 0.8f;
-
-        // 朝向目標直線平移
+        // 直線飛向目標中心點（高度 +0.8f 避免射向地板）
+        Vector3 targetCenter = targetTransform.position + Vector3.up * targetHeightOffset;
         transform.position = Vector3.MoveTowards(transform.position, targetCenter, speed * Time.deltaTime);
 
-        // 檢查是否抵達命中距離
-        if (Vector3.Distance(transform.position, targetCenter) <= hitDistance)
+        // 抵達目標距離小於 hitDistance (0.4f) 時觸發擊中
+        if (Vector3.Distance(transform.position, targetCenter) < hitDistance)
         {
-            ApplyHit();
+            TriggerHit();
         }
     }
 
-    /// <summary>
-    /// 支援物理 Trigger 碰撞觸發
-    /// </summary>
     private void OnTriggerEnter(Collider other)
     {
-        if (hasHit) return;
-
-        if (targetUnit != null)
+        if (hasHit || targetTransform == null)
         {
-            // 若撞擊到的物件是目標或其子物件
-            if (other.transform == targetUnit.transform || other.transform.IsChildOf(targetUnit.transform))
-            {
-                ApplyHit();
-            }
+            return;
+        }
+
+        if (other.transform == targetTransform || other.transform.IsChildOf(targetTransform))
+        {
+            TriggerHit();
         }
     }
 
-    /// <summary>
-    /// 執行命中結算與銷毀
-    /// </summary>
-    private void ApplyHit()
+    private void TriggerHit()
     {
-        if (hasHit) return;
-        hasHit = true;
-
-        if (targetUnit != null)
+        if (hasHit)
         {
-            targetUnit.TakeDamage(damage);
+            return;
         }
 
-        // 執行外部回調 (例如通知 BattleSystem 更新 UI 或結算)
-        onHitCallback?.Invoke();
+        hasHit = true;
 
-        // 銷毀投射物
+        // 僅在舊版呼叫路徑（legacyDamage > 0）時直接扣血，避免重複傷害
+        if (legacyTargetUnit != null && legacyDamage > 0)
+        {
+            legacyTargetUnit.TakeDamage(legacyDamage);
+        }
+
+        onHitCallback?.Invoke();
         Destroy(gameObject);
     }
 }

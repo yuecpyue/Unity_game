@@ -212,7 +212,7 @@ public class BattleSystem : MonoBehaviour
         // 執行近戰衝刺 -> 攻擊動畫 -> 傷害回調 -> 平順退回
         yield return StartCoroutine(playerUnit.MeleeAttackCoroutine(enemyUnit, () =>
         {
-            bool isDead = enemyUnit.TakeDamage(playerUnit.Damage);
+            enemyUnit.TakeDamage(playerUnit.Damage);
             UpdateHPUI();
             Debug.Log($"[BattleSystem] 攻擊命中！{enemyUnit.UnitName} 扣除 {playerUnit.Damage} 點血量，當前 HP: {enemyUnit.CurrentHP}/{enemyUnit.MaxHP}");
         }));
@@ -277,7 +277,7 @@ public class BattleSystem : MonoBehaviour
         // 敵人發動近戰攻擊衝向玩家
         yield return StartCoroutine(enemyUnit.MeleeAttackCoroutine(playerUnit, () =>
         {
-            bool isDead = playerUnit.TakeDamage(enemyUnit.Damage);
+            playerUnit.TakeDamage(enemyUnit.Damage);
             UpdateHPUI();
             Debug.Log($"[BattleSystem] 玩家受到 {enemyUnit.Damage} 點傷害，當前 HP: {playerUnit.CurrentHP}/{playerUnit.MaxHP}");
         }));

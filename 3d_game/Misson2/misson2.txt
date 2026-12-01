@@ -1,0 +1,36 @@
+====================================================================
+階段二 (Phase 2 / 5)：開局 3D 雙角色選擇與場地生成系統
+====================================================================
+
+[角色設定]
+你是一位資深的 Unity 3D 遊戲開發工程師，精通 Prefab 動態生成、3D 空間座標對齊與 UI 面板狀態切換。
+
+[專案現況與延續架構]
+1. 我們已經在階段一完成了 WeatherTwinManager.cs。
+2. 目前專案中有 2 隻 AI 生成的 3D 角色模型 Prefab（例如：角色 A 為甲賀忍蛙，角色 B 為另一隻 3D 角色），皆為 Generic 骨架模式，已掛載 Animator 元件。
+3. 場景中有一個平面場地，以及兩個空物件作為站位標記：playerSpawnPoint（玩家站位）與 enemySpawnPoint（敵人站位）。
+
+[任務目標：實作階段二（開局選角與自動對位生成）]
+請為我撰寫 CharacterSelectManager.cs 腳本，實作以下功能：
+
+1. Inspector 可調參數（皆加上 [SerializeField]）：
+   - GameObject characterAPrefab（角色 A 的 Prefab）
+   - GameObject characterBPrefab（角色 B 的 Prefab）
+   - string characterAName = "Greninja"（角色 A 英文名稱）
+   - string characterBName = "Opponent"（角色 B 英文名稱）
+   - Transform playerSpawnPoint（玩家方生成座標點）
+   - Transform enemySpawnPoint（敵人方生成座標點）
+   - GameObject selectUIPanel（開局選角 UI 面板，包含兩個選角按鈕）
+   - GameObject battleUIPanel（戰鬥操作 UI 面板，選角完成前保持隱藏）
+
+2. 選角與生成邏輯：
+   - 遊戲開始（Start）時：顯示 selectUIPanel，隱藏 battleUIPanel。
+   - 提供兩個 Public 方法供 Unity UI Button 綁定：
+     - public void SelectCharacterA()：在 playerSpawnPoint 生成角色 A 作為玩家；同時自動在 enemySpawnPoint 生成角色 B 作為對手。
+     - public void SelectCharacterB()：在 playerSpawnPoint 生成角色 B 作為玩家；同時自動在 enemySpawnPoint 生成角色 A 作為對手。
+   - 自動面朝向修正：生成兩隻角色後，確保玩家角色水平面朝向敵人站位（僅調整 Y 軸旋轉，避免模型上下傾斜），敵人角色水平面朝向玩家站位。
+   - 生成完畢後：隱藏 selectUIPanel，顯示 battleUIPanel，並透過事件（System.Action<GameObject, GameObject> OnCharactersSpawned）或公開屬性將生成的玩家物件與敵人物件傳遞給後續的戰鬥系統。
+
+[輸出要求]
+1. 提供完整、無報錯的 CharacterSelectManager.cs 程式碼（附上繁體中文註解）。
+2. 說明在 Unity 場景中如何擺設 PlayerSpawnPoint 與 EnemySpawnPoint，以及如何建立選角 UI 按鈕並綁定事件。

@@ -19,7 +19,7 @@ MonoBehaviour:
     width: 1920
     height: 987
   m_ShowMode: 4
-  m_Title: Hierarchy
+  m_Title: Game
   m_RootView: {fileID: 6}
   m_MinSize: {x: 875, y: 300}
   m_MaxSize: {x: 10000, y: 10000}
@@ -271,8 +271,8 @@ MonoBehaviour:
     y: 0
     width: 1108
     height: 552
-  m_MinSize: {x: 202, y: 226}
-  m_MaxSize: {x: 4002, y: 4026}
+  m_MinSize: {x: 200, y: 200}
+  m_MaxSize: {x: 4000, y: 4000}
   m_ActualView: {fileID: 17}
   m_Panes:
   - {fileID: 17}
@@ -669,7 +669,7 @@ MonoBehaviour:
     m_SkipHidden: 0
     m_SearchArea: 1
     m_Folders:
-    - Assets/Scenes
+    - Assets/PokemonArena
     m_Globs: []
     m_ProductIds: 
     m_AnyWithAssetOrigin: 0
@@ -679,7 +679,7 @@ MonoBehaviour:
   m_ViewMode: 1
   m_StartGridSize: 53
   m_LastFolders:
-  - Assets/Scenes
+  - Assets/PokemonArena
   m_LastFoldersGridSize: 53
   m_LastProjectPath: C:\Users\Administrator\Desktop\Unity_game\3d_game
   m_LockTracker:
@@ -688,16 +688,12 @@ MonoBehaviour:
   m_FolderTreeState:
     scrollPos: {x: 0, y: 0}
     m_SelectedIDs:
-    - m_Data: 73098
+    - m_Data: 88344
     m_LastClickedID:
-      m_Data: 73098
+      m_Data: 88344
     m_ExpandedIDs:
     - m_Data: 0
-    - m_Data: 73088
-    - m_Data: 73092
-    - m_Data: 111240
-    - m_Data: 111308
-    - m_Data: 111332
+    - m_Data: 88336
     - m_Data: 1000000000
     - m_Data: 2147483647
     m_RenameOverlay:
@@ -757,8 +753,9 @@ MonoBehaviour:
       m_Icon: {fileID: 0}
       m_ResourceFile: 
   m_ListAreaState:
-    m_SelectedInstanceIDs: []
-    m_LastClickedInstanceID: 0
+    m_SelectedInstanceIDs:
+    - m_Data: -118174
+    m_LastClickedInstanceID: -118174
     m_HadKeyboardFocusLastEvent: 1
     m_ExpandedInstanceIDs: []
     m_RenameOverlay:
@@ -882,13 +879,14 @@ MonoBehaviour:
   m_SceneHierarchy:
     m_TreeViewState:
       scrollPos: {x: 0, y: 0}
-      m_SelectedIDs: []
+      m_SelectedIDs:
+      - m_Data: -118174
       m_LastClickedID:
-        m_Data: 0
+        m_Data: -118174
       m_ExpandedIDs:
-      - m_Data: -128504
-      - m_Data: -100798
-      - m_Data: -57416
+      - m_Data: -69480
+      - m_Data: -69470
+      - m_Data: -68752
       m_RenameOverlay:
         m_UserAcceptedRename: 0
         m_Name: 
@@ -1355,9 +1353,9 @@ MonoBehaviour:
   m_AudioPlay: 0
   m_DebugDrawModesUseInteractiveLightBakingData: 0
   m_Position:
-    m_Target: {x: 0.09607594, y: 5.512334, z: -1.5902759}
+    m_Target: {x: -3.345086, y: 5.208111, z: -8.941929}
     speed: 2
-    m_Value: {x: 0.09607594, y: 5.512334, z: -1.5902759}
+    m_Value: {x: -3.345086, y: 5.208111, z: -8.941929}
   m_RenderMode: 0
   m_CameraMode:
     drawMode: 0
@@ -1403,20 +1401,20 @@ MonoBehaviour:
     m_GridAxis: 1
     m_gridOpacity: 0.5
   m_Rotation:
-    m_Target: {x: 0.1449694, y: -0.015729152, z: 0.002305422, w: 0.9893135}
+    m_Target: {x: 0.28898925, y: 0.07085827, z: -0.021453708, w: 0.95447105}
     speed: 2
-    m_Value: {x: 0.14496867, y: -0.015729073, z: 0.0023054103, w: 0.98930854}
+    m_Value: {x: 0.28898767, y: 0.07085788, z: -0.021453591, w: 0.9544658}
   m_Size:
-    m_Target: 17.02523
+    m_Target: 20.97436
     speed: 2
-    m_Value: 17.827467
+    m_Value: 20.97436
   m_Ortho:
     m_Target: 0
     speed: 2
     m_Value: 0
   m_CameraSettings:
-    m_Speed: 0.58071
-    m_SpeedNormalized: 0.29
+    m_Speed: 0.46076998
+    m_SpeedNormalized: 0.22999999
     m_SpeedMin: 0.001
     m_SpeedMax: 2
     m_EasingEnabled: 1

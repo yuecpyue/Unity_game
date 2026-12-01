@@ -1,0 +1,39 @@
+====================================================================
+階段四 (Phase 4 / 5)：完整回合制戰鬥狀態機與 UI 互動整合
+====================================================================
+
+[角色設定]
+你是一位資深的 Unity 3D 遊戲系統架構師，精通有限狀態機（FSM）、回合制遊戲邏輯防呆與 UI 事件串接。
+
+[專案現況與前階段整合]
+我們已經完成了以下腳本：
+1. WeatherTwinManager.cs：提供 GetSkillMultiplier(SkillType) 取得當前天氣對 Water 與 Normal 技能的傷害倍率。
+2. CharacterSelectManager.cs：玩家選角後會動態生成玩家與敵人兩隻角色物件（皆掛載了 BattleUnit.cs）。
+3. BattleUnit.cs：提供 ExecuteNormalAttack(...) 與 ExecuteWaterAttack(...) 兩個技能執行協程，以及 TakeDamage(...) 扣血邏輯。
+
+[任務目標：實作階段四（TurnBattleManager.cs 完整回合制流程）]
+請為我撰寫 TurnBattleManager.cs 腳本，將前三階段的系統全部串聯起來：
+
+1. 完整狀態機設計：
+   - 定義 enum BattleState { CharacterSelect, BattleStart, PlayerTurn, PlayerAction, EnemyTurn, EnemyAction, Win, Lose }
+   - 當 CharacterSelectManager 完成選角並生成兩隻角色後，自動觸發 InitializeBattle(GameObject playerObj, GameObject enemyObj)，取得雙方的 BattleUnit 元件並綁定各自對應的 UI 血條（playerHPSlider、enemyHPSlider）與名稱文字，隨後進入 BattleStart 並切換至 PlayerTurn。
+
+2. 玩家回合與 UI 技能按鈕防呆：
+   - 提供兩個 Public 方法供 Unity UI 技能按鈕綁定：
+     - public void OnNormalSkillButton()：發動一般系技能（Normal）。
+     - public void OnWaterSkillButton()：發動水系技能（Water）。
+   - 防呆機制：只有在 BattleState.PlayerTurn 狀態下，這兩個技能按鈕才可點擊（interactable = true）；一旦玩家點擊任何一招，立刻進入 PlayerAction 並將按鈕設為不可點擊（interactable = false），防止連點導致協程重複執行。
+   - 傷害計算連動：發動技能前，向 WeatherTwinManager 查詢對應 SkillType（Normal 或 Water）的即時倍率，傳入 BattleUnit 的攻擊協程中。
+   - 勝負判定：玩家攻擊結束後，檢查敵人是否死亡（currentHP <= 0），若死亡則進入 BattleState.Win 並顯示勝利訊息；否則等待 0.8 秒切換至 EnemyTurn。
+
+3. 敵人回合 AI 邏輯：
+   - 進入 EnemyTurn 後，在戰報文字顯示敵人正在思考，停頓 1.0 秒後進入 EnemyAction。
+   - 敵人從一般系技能與水系技能中隨機挑選一招（50% 機率），同樣向 WeatherTwinManager 查詢當前天氣倍率並對玩家發動攻擊。
+   - 攻擊結束後檢查玩家是否死亡，若死亡則進入 BattleState.Lose 並顯示戰敗訊息；否則切換回 PlayerTurn 並重新解鎖玩家技能按鈕。
+
+4. 重新開始機制：
+   - 提供一個 public void RestartBattle() 方法（重新載入當前 Scene），方便展示與重複測試不同選角與不同天氣下的對戰結果。
+
+[輸出要求]
+1. 提供完整、無報錯的 TurnBattleManager.cs 程式碼（附上繁體中文註解）。
+2. 提供在 Unity 場景中建立戰鬥 UI（玩家/敵人血條 Slider、一般系按鈕、水系按鈕、英文戰報文字框、重新開始按鈕）與掛載所有腳本的完整對照表。

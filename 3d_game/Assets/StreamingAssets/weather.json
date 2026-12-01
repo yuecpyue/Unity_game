@@ -4,12 +4,12 @@
       {
         "StationName": "臺北",
         "ObsTime": {
-          "DateTime": "2026-11-17T14:00:00+08:00"
+          "DateTime": "2026-12-01T10:00:00+08:00"
         },
         "WeatherElement": {
-          "Weather": "雨",
-          "AirTemperature": 20.5,
-          "RelativeHumidity": 85
+          "Weather": "陰",
+          "AirTemperature": 21.3,
+          "RelativeHumidity": 78
         }
       }
     ]

@@ -1,0 +1,42 @@
+====================================================================
+階段三 (Phase 3 / 5)：角色戰鬥單位、Animator 動畫連動與雙系技能演出
+====================================================================
+
+[角色設定]
+你是一位資深的 Unity 3D 動作與戰鬥系統工程師，精通 Coroutine（協程）位移控制、Animator 狀態觸發、投射物發射與材質受擊閃白效果。
+
+[專案現況與模型限制（極重要）]
+1. 兩隻 3D 角色模型為 AI 生成的非標準姿勢模型（Generic 骨架），已掛載 Animator 元件。
+2. 動畫參數規範：兩隻角色的 Animator 內皆具備以下 Trigger 參數：Attack、Hit、Die。
+3. 禁止依賴動畫自帶位移：必須在程式碼中強制關閉 animator.applyRootMotion = false，所有近戰衝刺與退回原位皆由腳本控制座標移動。
+4. 打擊回饋補償：模型沒有臉部表情（BlendShapes），受擊時統一透過協程在 0.15 秒內將模型身上所有 Renderer 的材質球顏色變為純白（Color.white）再恢復原本顏色（需同時相容 URP 的 _BaseColor 與 Standard 的 _Color 屬性）。
+
+[任務目標：實作階段三（BattleUnit.cs 與 Projectile.cs）]
+請為我撰寫以下兩個腳本，掛載在兩隻 3D 角色 Prefab 與水系投射物 Prefab 上：
+
+1. Projectile.cs（水系投射物腳本，例如水手裡劍）：
+   - 飛行時繞自身 Y 軸高速旋轉，並直線飛向目標敵人中心點（目標座標高度加上 0.8f 偏移量，避免射到地板）。
+   - 抵達目標距離（小於 0.4f）時觸發擊中回呼（Action callback）並銷毀自身。
+
+2. BattleUnit.cs（掛載在角色 Prefab 上的戰鬥單位腳本）：
+   - Inspector 可調參數：
+     - string unitName（英文角色名）
+     - int maxHP = 300
+     - int baseAttack = 50
+     - Transform firePoint（手掌或胸口前方的投射物發射點空物件）
+     - GameObject waterProjectilePrefab（水系技能投射物 Prefab）
+     - float dashSpeed = 12f（近戰衝刺速度）
+     - float meleeStopDistance = 1.8f（近戰停在敵人面前的安全距離，避免非標準體型穿模）
+   - 血量與受擊管理：
+     - 記錄 currentHP，提供 public void TakeDamage(int damage) 方法：扣血、更新綁定的 UI 血條（Slider）與血量文字、觸發 Animator 的 Hit 動畫（若血量歸零則觸發 Die 動畫），並啟動材質閃白協程。
+   - 雙系技能執行協程（供戰鬥狀態機呼叫）：
+     - 技能一：一般系技能（Normal Skill - 衝刺攻擊）
+       public IEnumerator ExecuteNormalAttack(BattleUnit target, float weatherMultiplier, Action<string> onLogUpdate)
+       流程：記錄初始座標 -> 平滑移動到 target 前方 meleeStopDistance 處 -> 觸發 Attack 動畫 -> 等待 0.4 秒 -> 計算最終傷害（Mathf.RoundToInt(baseAttack * weatherMultiplier)）-> 呼叫 target.TakeDamage() 並傳送英文戰報（包含是否觸發 Cloudy x1.5 加成提示）-> 平滑退回初始座標。
+     - 技能二：水系技能（Water Skill - 遠程投射物）
+       public IEnumerator ExecuteWaterAttack(BattleUnit target, float weatherMultiplier, Action<string> onLogUpdate)
+       流程：在原地觸發 Attack 動畫 -> 等待 0.25 秒配合揮手動作 -> 在 firePoint 生成 waterProjectilePrefab 飛向 target -> 等待投射物擊中目標 -> 計算最終傷害（Mathf.RoundToInt(baseAttack * weatherMultiplier)）-> 呼叫 target.TakeDamage() 並傳送英文戰報（包含是否觸發 Rainy x1.5 加成提示）。
+
+[輸出要求]
+1. 提供完整、無報錯的 Projectile.cs 與 BattleUnit.cs 程式碼（附上繁體中文註解）。
+2. 說明如何在兩隻角色 Prefab 上掛載 BattleUnit 腳本、設定 FirePoint 空物件與連接 Animator。

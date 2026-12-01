@@ -1,330 +1,387 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
 
 /// <summary>
-/// 戰鬥單位組件 (BattleUnit)
-/// 涵蓋階段一基礎數值、階段二近戰衝刺位移/受擊閃白/動畫觸發、階段三遠距離攻擊發射
+/// 階段三：角色戰鬥單位、Animator 動畫連動與雙系技能演出 (BattleUnit)
+/// 掛載於兩隻 3D 角色 Prefab 上，負責血量/UI 管理、受擊全模型閃白回饋、
+/// 強制關閉 RootMotion 的協程位移與雙系技能（Normal 衝刺 / Water 投射物）演出。
 /// </summary>
 public class BattleUnit : MonoBehaviour
 {
+    /// <summary>
+    /// 儲存材質實例與原始顏色屬性，供受擊閃白後精準還原
+    /// </summary>
+    private struct MaterialColorCache
+    {
+        public Material Material;
+        public string ColorProperty;
+        public Color OriginalColor;
+    }
+
     // ==========================================
-    // [階段一] 基礎數值設定 (Phase 1)
+    // Inspector 可調參數設定
     // ==========================================
-    [Header("=== 角色基本數值 (Phase 1) ===")]
-    [Tooltip("角色名稱")]
-    [SerializeField] private string unitName = "甲賀忍蛙";
+    [Header("=== 角色基本數值 ===")]
+    [Tooltip("英文角色名稱（避免 TextMeshPro 中文字型缺字）")]
+    [SerializeField] private string unitName = "Greninja";
 
     [Tooltip("最大血量")]
-    [SerializeField] private int maxHP = 100;
-
-    [Tooltip("當前血量 (執行時於 Inspector 觀察)")]
-    [SerializeField] private int currentHP;
+    [SerializeField] private int maxHP = 300;
 
     [Tooltip("基礎攻擊力")]
-    [SerializeField] private int damage = 25;
+    [SerializeField] private int baseAttack = 50;
 
-    // ==========================================
-    // [階段二] 動畫與視覺反饋設定 (Phase 2)
-    // ==========================================
-    [Header("=== 動畫與視覺設定 (Phase 2) ===")]
-    [Tooltip("角色 Animator 元件 (若未指定會在 Start 自動尋找)")]
-    [SerializeField] private Animator animator;
+    [Tooltip("目前剩餘血量（執行期間於 Inspector 觀察）")]
+    [SerializeField] private int currentHP;
 
-    [Tooltip("受擊閃白 Renderer (支援 SkinnedMeshRenderer 或 MeshRenderer，若未指定自動搜尋)")]
-    [SerializeField] private Renderer unitRenderer;
+    [Header("=== 投射物與位移參數 ===")]
+    [Tooltip("手掌或胸口前方的投射物發射點空物件")]
+    [SerializeField] private Transform firePoint;
+
+    [Tooltip("水系技能投射物 Prefab（例如：WaterShuriken）")]
+    [SerializeField] private GameObject waterProjectilePrefab;
 
     [Tooltip("近戰衝刺移動速度")]
-    [SerializeField] private float moveSpeed = 8f;
+    [SerializeField] private float dashSpeed = 12f;
 
-    // ==========================================
-    // [階段三] 遠距離投射物設定 (Phase 3)
-    // ==========================================
-    [Header("=== 遠距離技能設定 (Phase 3) ===")]
-    [Tooltip("投射物發射點 (可為手部節點，若留空預設為角色前方)")]
-    [SerializeField] private Transform projectileSpawnPoint;
+    [Tooltip("近戰停在敵人面前的安全距離（避免非標準體型穿模）")]
+    [SerializeField] private float meleeStopDistance = 1.8f;
 
-    [Tooltip("水手裡劍投射物 Prefab")]
-    [SerializeField] private GameObject projectilePrefab;
+    [Header("=== 動畫與 UI 元件綁定 ===")]
+    [Tooltip("角色 Animator（留空時自動從自身或子物件取得，並強制關閉 applyRootMotion）")]
+    [SerializeField] private Animator animator;
 
-    // 內部座標與材質快取
-    private Vector3 startPosition;
-    private Quaternion startRotation;
-    private Color originalColor = Color.white;
-    private string colorPropName = "_BaseColor";
-    private Material instanceMaterial;
-    private Coroutine flashCoroutine;
+    [Tooltip("綁定的血條 Slider（可於 Inspector 指派或由戰鬥管理器動態綁定）")]
+    [SerializeField] private Slider hpSlider;
 
-    #region 公開屬性 (Getters)
+    [Tooltip("綁定的血量 TextMeshProUGUI（僅顯示英文以避免缺字）")]
+    [SerializeField] private TextMeshProUGUI hpText;
+
+    // 公開唯讀屬性
     public string UnitName => unitName;
     public int MaxHP => maxHP;
     public int CurrentHP => currentHP;
-    public int Damage => damage;
+    public int BaseAttack => baseAttack;
+    public int Damage => baseAttack; // 相容舊版系統讀取
     public bool IsDead => currentHP <= 0;
-    public Vector3 StartPosition => startPosition;
-    #endregion
+
+    private readonly List<MaterialColorCache> materialCaches = new List<MaterialColorCache>();
+    private Coroutine hitFlashCoroutine;
+
+    private const float HitFlashDuration = 0.15f;
 
     private void Awake()
     {
-        // 記錄初始座標與旋轉，用於近戰衝刺攻擊後退回原位
-        startPosition = transform.position;
-        startRotation = transform.rotation;
-
-        // 初始化血量為最大值
         currentHP = maxHP;
 
-        // 自動取得 Animator
+        // 自動搜尋 Animator 並強制關閉 applyRootMotion，禁止依賴動畫自帶位移
         if (animator == null)
         {
             animator = GetComponentInChildren<Animator>();
         }
 
-        // 重要限制防護：關閉 Apply Root Motion，角色移動完全由 C# 控制
         if (animator != null)
         {
             animator.applyRootMotion = false;
         }
 
-        // 自動抓取 Renderer (優先尋找 SkinnedMeshRenderer，其次 MeshRenderer)
-        if (unitRenderer == null)
-        {
-            unitRenderer = GetComponentInChildren<SkinnedMeshRenderer>();
-            if (unitRenderer == null)
-            {
-                unitRenderer = GetComponentInChildren<MeshRenderer>();
-            }
-        }
-
-        // 快取受擊閃白所需材質與顏色屬性
-        InitMaterialColor();
+        CacheAllRendererMaterials();
     }
 
     private void Start()
     {
-        // 確保 startPosition 與 currentHP 正確
-        startPosition = transform.position;
-        startRotation = transform.rotation;
-        if (currentHP <= 0) currentHP = maxHP;
+        if (animator != null)
+        {
+            animator.applyRootMotion = false;
+        }
+
+        if (currentHP <= 0)
+        {
+            currentHP = maxHP;
+        }
+
+        UpdateHealthUI();
+    }
+
+    // ==========================================
+    // UI 綁定與初始化輔助方法
+    // ==========================================
+    /// <summary>
+    /// 由外部戰鬥系統動態綁定玩家/敵人血條與英文名稱
+    /// </summary>
+    public void SetupUnit(string displayName, Slider slider, TextMeshProUGUI text, GameObject overrideWaterPrefab = null)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            unitName = displayName.Trim();
+        }
+
+        if (overrideWaterPrefab != null)
+        {
+            waterProjectilePrefab = overrideWaterPrefab;
+        }
+
+        BindHealthUI(slider, text);
     }
 
     /// <summary>
-    /// 初始化材質顏色 (支援 URP 的 _BaseColor 與標準 Shader 的 _Color)
+    /// 綁定並立即刷新 UI 血條與血量文字
     /// </summary>
-    private void InitMaterialColor()
+    public void BindHealthUI(Slider slider, TextMeshProUGUI text)
     {
-        if (unitRenderer != null)
+        hpSlider = slider;
+        hpText = text;
+        UpdateHealthUI();
+    }
+
+    /// <summary>
+    /// 同步更新 UI Slider 與 TextMeshProUGUI（純英文格式）
+    /// </summary>
+    public void UpdateHealthUI()
+    {
+        if (hpSlider != null)
         {
-            // 存取 .material 會建立該 GameObject 的實例，不會影響 Project 內的原始資產
-            instanceMaterial = unitRenderer.material;
-            if (instanceMaterial != null)
+            hpSlider.minValue = 0;
+            hpSlider.maxValue = maxHP;
+            hpSlider.value = currentHP;
+        }
+
+        if (hpText != null)
+        {
+            hpText.text = $"{unitName}\nHP: {currentHP} / {maxHP}";
+        }
+    }
+
+    // ==========================================
+    // 血量扣減與受擊回饋（動畫 + 材質閃白）
+    // ==========================================
+    /// <summary>
+    /// 承受傷害：扣血、更新血條 UI、觸發 Hit 或 Die 動畫，並啟動 0.15 秒全模型閃白
+    /// </summary>
+    public void TakeDamage(int damage)
+    {
+        if (IsDead)
+        {
+            return;
+        }
+
+        int actualDamage = Mathf.Max(0, damage);
+        currentHP = Mathf.Clamp(currentHP - actualDamage, 0, maxHP);
+
+        UpdateHealthUI();
+
+        Debug.Log($"[BattleUnit] {unitName} 受到 {actualDamage} 點傷害！剩餘 HP: {currentHP}/{maxHP}");
+
+        // 啟動 0.15 秒全模型閃白協程
+        if (hitFlashCoroutine != null)
+        {
+            StopCoroutine(hitFlashCoroutine);
+            RestoreAllMaterialColors();
+        }
+        hitFlashCoroutine = StartCoroutine(HitFlashRoutine());
+
+        // 依剩餘血量觸發 Die 或 Hit 動畫
+        if (currentHP <= 0)
+        {
+            TriggerAnimator("Die");
+        }
+        else
+        {
+            TriggerAnimator("Hit");
+        }
+    }
+
+    /// <summary>
+    /// 快取模型身上所有 MeshRenderer 與 SkinnedMeshRenderer 的材質原色（相容 URP _BaseColor 與 Standard _Color）
+    /// </summary>
+    private void CacheAllRendererMaterials()
+    {
+        materialCaches.Clear();
+        Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
+
+        foreach (Renderer rend in renderers)
+        {
+            if (!(rend is MeshRenderer) && !(rend is SkinnedMeshRenderer))
             {
-                if (instanceMaterial.HasProperty("_BaseColor"))
+                continue;
+            }
+
+            Material[] mats = rend.materials;
+            foreach (Material mat in mats)
+            {
+                if (mat == null)
                 {
-                    colorPropName = "_BaseColor";
-                    originalColor = instanceMaterial.GetColor("_BaseColor");
+                    continue;
                 }
-                else if (instanceMaterial.HasProperty("_Color"))
+
+                if (mat.HasProperty("_BaseColor"))
                 {
-                    colorPropName = "_Color";
-                    originalColor = instanceMaterial.GetColor("_Color");
+                    materialCaches.Add(new MaterialColorCache
+                    {
+                        Material = mat,
+                        ColorProperty = "_BaseColor",
+                        OriginalColor = mat.GetColor("_BaseColor")
+                    });
+                }
+                else if (mat.HasProperty("_Color"))
+                {
+                    materialCaches.Add(new MaterialColorCache
+                    {
+                        Material = mat,
+                        ColorProperty = "_Color",
+                        OriginalColor = mat.GetColor("_Color")
+                    });
                 }
             }
         }
     }
 
-    // ==========================================
-    // [階段一 & 二] 受到傷害方法
-    // ==========================================
-    /// <summary>
-    /// 受到傷害 (TakeDamage)
-    /// 扣減血量、觸發 Hit 動畫與受擊閃白
-    /// </summary>
-    /// <param name="dmg">受到的傷害值</param>
-    /// <returns>角色是否陣亡 (true 為陣亡)</returns>
-    public bool TakeDamage(int dmg)
+    private IEnumerator HitFlashRoutine()
     {
-        currentHP = Mathf.Clamp(currentHP - dmg, 0, maxHP);
-        Debug.Log($"<color=orange>[{unitName}]</color> 受到 <color=yellow>{dmg}</color> 點傷害！剩餘血量: <color=cyan>{currentHP}/{maxHP}</color>");
-
-        // [階段二] 觸發 Hit 受擊動畫
-        TriggerHitAnimation();
-
-        // [階段二] 觸發受擊閃白
-        if (flashCoroutine != null)
+        if (materialCaches.Count == 0)
         {
-            StopCoroutine(flashCoroutine);
+            hitFlashCoroutine = null;
+            yield break;
         }
-        flashCoroutine = StartCoroutine(HitFlashCoroutine());
 
-        return IsDead;
+        // 所有材質變為純白
+        for (int i = 0; i < materialCaches.Count; i++)
+        {
+            MaterialColorCache entry = materialCaches[i];
+            if (entry.Material != null)
+            {
+                entry.Material.SetColor(entry.ColorProperty, Color.white);
+            }
+        }
+
+        yield return new WaitForSeconds(HitFlashDuration);
+
+        // 恢復各自原始顏色
+        RestoreAllMaterialColors();
+        hitFlashCoroutine = null;
     }
 
-    /// <summary>
-    /// 觸發 Hit 動畫
-    /// </summary>
-    private void TriggerHitAnimation()
+    private void RestoreAllMaterialColors()
     {
-        if (animator == null) return;
-
-        // 安全防護：檢查 Animator 是否存在 "Hit" 參數，避免報出缺少參數警告
-        if (HasParameter(animator, "Hit"))
+        for (int i = 0; i < materialCaches.Count; i++)
         {
-            animator.SetTrigger("Hit");
-        }
-    }
-
-    /// <summary>
-    /// 觸發 Attack 動畫
-    /// </summary>
-    private void TriggerAttackAnimation()
-    {
-        if (animator == null) return;
-
-        if (HasParameter(animator, "Attack"))
-        {
-            animator.SetTrigger("Attack");
+            MaterialColorCache entry = materialCaches[i];
+            if (entry.Material != null)
+            {
+                entry.Material.SetColor(entry.ColorProperty, entry.OriginalColor);
+            }
         }
     }
 
     // ==========================================
-    // [階段二] 受擊閃白協程 (Hit Flash)
+    // 雙系技能執行協程（階段三核心介面）
     // ==========================================
     /// <summary>
-    /// 在 0.15 秒內將材質顏色變為純白，隨後恢復原色
+    /// 技能一：一般系技能（Normal Skill - 衝刺攻擊）
+    /// 記錄初始座標 -> 平滑衝刺至目標前方 meleeStopDistance -> 觸發 Attack -> 等待 0.4s -> 結算傷害與戰報 -> 平滑退回
     /// </summary>
-    private IEnumerator HitFlashCoroutine()
+    public IEnumerator ExecuteNormalAttack(BattleUnit target, float weatherMultiplier, Action<string> onLogUpdate)
     {
-        if (instanceMaterial == null) yield break;
-
-        // 設置為純白
-        instanceMaterial.SetColor(colorPropName, Color.white);
-
-        // 持續 0.15 秒
-        yield return new WaitForSeconds(0.15f);
-
-        // 恢復原始顏色
-        if (instanceMaterial != null)
-        {
-            instanceMaterial.SetColor(colorPropName, originalColor);
-        }
-        flashCoroutine = null;
+        yield return StartCoroutine(ExecuteNormalAttackInternal(target, weatherMultiplier, onLogUpdate, applyDamageInternally: true, onHitOverride: null));
     }
 
-    // ==========================================
-    // [階段二] 近戰衝刺與退回 (Scripted Movement)
-    // ==========================================
-    /// <summary>
-    /// 近戰攻擊協程：
-    /// 平順移動到敵人前方 1.5 公尺處 -> 觸發 Attack 動畫 -> 等待 0.5 秒敵人扣血 -> 平順退回 startPosition
-    /// </summary>
-    public IEnumerator MeleeAttackCoroutine(BattleUnit target, System.Action onHitCallback)
+    private IEnumerator ExecuteNormalAttackInternal(BattleUnit target, float weatherMultiplier, Action<string> onLogUpdate, bool applyDamageInternally, Action onHitOverride)
     {
-        if (target == null) yield break;
-
-        // 確保初始座標記錄正確
-        if (startPosition == Vector3.zero)
+        if (target == null)
         {
-            startPosition = transform.position;
+            yield break;
         }
 
-        Vector3 targetPos = target.transform.position;
+        Vector3 originPosition = transform.position;
+        Vector3 targetPosition = target.transform.position;
 
-        // 計算敵人前方 1.5 公尺處的停頓點
-        Vector3 directionFromTarget = (transform.position - targetPos).normalized;
-        if (directionFromTarget.sqrMagnitude < 0.001f)
+        // 計算停留在目標前方安全距離的座標（維持地面高度，避免穿模）
+        Vector3 dirFromTarget = originPosition - targetPosition;
+        dirFromTarget.y = 0f;
+        if (dirFromTarget.sqrMagnitude < 0.0001f)
         {
-            directionFromTarget = -target.transform.forward;
+            dirFromTarget = -target.transform.forward;
+            dirFromTarget.y = 0f;
         }
-        Vector3 attackStopPos = targetPos + directionFromTarget * 1.5f;
-        attackStopPos.y = transform.position.y; // 保持同高度地面
+        dirFromTarget.Normalize();
 
-        // 面向敵人
-        LookAtTarget(targetPos);
+        Vector3 dashStopPos = targetPosition + dirFromTarget * meleeStopDistance;
+        dashStopPos.y = originPosition.y;
 
-        // 1. 平順衝刺移動至敵人前方 1.5 公尺處
-        while (Vector3.Distance(transform.position, attackStopPos) > 0.05f)
+        // 水平面向目標
+        FaceTargetHorizontally(targetPosition);
+
+        // 1. 平滑衝刺至目標前方安全距離
+        yield return StartCoroutine(MoveToPositionRoutine(dashStopPos, dashSpeed));
+
+        // 2. 觸發攻擊動畫並等待揮擊判定時機
+        TriggerAnimator("Attack");
+        yield return new WaitForSeconds(0.4f);
+
+        // 3. 結算傷害與英文戰報（含 Cloudy x1.5 加成提示）
+        if (applyDamageInternally)
         {
-            transform.position = Vector3.MoveTowards(transform.position, attackStopPos, moveSpeed * Time.deltaTime);
-            yield return null;
+            int finalDamage = Mathf.RoundToInt(baseAttack * weatherMultiplier);
+            target.TakeDamage(finalDamage);
+
+            string buffHint = weatherMultiplier > 1.01f ? $" [BUFF Cloudy x{weatherMultiplier:0.0}]" : "";
+            onLogUpdate?.Invoke($"{unitName} used Normal Tackle!{buffHint} Dealt {finalDamage} DMG to {target.UnitName}!");
         }
-        transform.position = attackStopPos;
+        else
+        {
+            onHitOverride?.Invoke();
+        }
 
-        // 2. 觸發 Attack 動畫
-        TriggerAttackAnimation();
-
-        // 3. 等待 0.5 秒後結算敵人扣血
-        yield return new WaitForSeconds(0.5f);
-        onHitCallback?.Invoke();
-
-        // 稍微停留感受打擊感
+        // 略作停頓呈現打擊節奏
         yield return new WaitForSeconds(0.2f);
 
-        // 4. 平順退回 startPosition
-        while (Vector3.Distance(transform.position, startPosition) > 0.05f)
-        {
-            transform.position = Vector3.MoveTowards(transform.position, startPosition, moveSpeed * Time.deltaTime);
-            yield return null;
-        }
-        transform.position = startPosition;
-
-        // 恢復面向方向
-        LookAtTarget(targetPos);
+        // 4. 平滑退回初始座標並保持面向目標
+        yield return StartCoroutine(MoveToPositionRoutine(originPosition, dashSpeed));
+        FaceTargetHorizontally(targetPosition);
     }
 
-    // ==========================================
-    // [階段三] 遠距離攻擊 (水手裡劍投射物)
-    // ==========================================
     /// <summary>
-    /// 遠距離攻擊協程：
-    /// 原地觸發 Attack 動畫 -> 生成投射物水手裡劍 -> 直線飛行命中 -> 結算傷害
+    /// 技能二：水系技能（Water Skill - 遠程投射物）
+    /// 原地觸發 Attack -> 等待 0.25s 配合揮手 -> 在 firePoint 生成投射物飛向目標 -> 等待擊中 -> 結算傷害與戰報
     /// </summary>
-    public IEnumerator RangedAttackCoroutine(BattleUnit target, GameObject overrideProjectilePrefab, System.Action onHitCallback)
+    public IEnumerator ExecuteWaterAttack(BattleUnit target, float weatherMultiplier, Action<string> onLogUpdate)
     {
-        if (target == null) yield break;
+        if (target == null)
+        {
+            yield break;
+        }
 
-        Vector3 targetPos = target.transform.position;
-        LookAtTarget(targetPos);
+        // 水平面向目標並觸發攻擊動畫
+        FaceTargetHorizontally(target.transform.position);
+        TriggerAnimator("Attack");
 
-        // 1. 原地觸發 Attack 動畫
-        TriggerAttackAnimation();
-
-        // 等待揮手前搖動畫
+        // 等待 0.25 秒配合手部揮動前搖
         yield return new WaitForSeconds(0.25f);
 
-        // 2. 計算投射物生成位置
-        Vector3 spawnPos = projectileSpawnPoint != null
-            ? projectileSpawnPoint.position
-            : transform.position + Vector3.up * 1.0f + transform.forward * 0.7f;
+        Vector3 spawnPos = firePoint != null
+            ? firePoint.position
+            : transform.position + Vector3.up * 1.0f + transform.forward * 0.8f;
 
-        GameObject prefabToUse = overrideProjectilePrefab != null ? overrideProjectilePrefab : projectilePrefab;
+        bool hitCompleted = false;
 
-        bool hitHandled = false;
-
-        if (prefabToUse != null)
+        if (waterProjectilePrefab != null)
         {
-            GameObject projGo = Instantiate(prefabToUse, spawnPos, Quaternion.LookRotation(transform.forward));
-            Projectile proj = projGo.GetComponent<Projectile>();
+            GameObject projObj = Instantiate(waterProjectilePrefab, spawnPos, Quaternion.LookRotation(transform.forward));
+            Projectile proj = projObj.GetComponent<Projectile>();
             if (proj == null)
             {
-                proj = projGo.AddComponent<Projectile>();
+                proj = projObj.AddComponent<Projectile>();
             }
 
-            // 若場景中存在即時氣象連動管理器，自動套用水屬性技能倍率
-            int finalDmg = damage;
-            if (WeatherBattleManager.Instance != null)
-            {
-                finalDmg = Mathf.RoundToInt(damage * WeatherBattleManager.Instance.WaterDamageMultiplier);
-            }
+            proj.Initialize(target.transform, () => hitCompleted = true);
 
-            // 初始化水手裡劍目標與回調
-            proj.Initialize(target, finalDmg, () =>
-            {
-                onHitCallback?.Invoke();
-                hitHandled = true;
-            });
-
-            // 等待手裡劍抵達目標或超時
-            float timeout = 3.5f;
-            while (!hitHandled && timeout > 0f)
+            // 等待投射物擊中目標（含超時防護）
+            float timeout = 4.0f;
+            while (!hitCompleted && timeout > 0f)
             {
                 timeout -= Time.deltaTime;
                 yield return null;
@@ -332,35 +389,77 @@ public class BattleUnit : MonoBehaviour
         }
         else
         {
-            // 防護機制：若尚未指定投射物 Prefab，延遲 0.3 秒直接觸發命中
-            Debug.LogWarning($"[{unitName}] 未指定水手裡劍 Prefab，使用預設延遲命中！");
+            Debug.LogWarning($"[BattleUnit] {unitName} 尚未設定 waterProjectilePrefab，改以延遲方式結算水系傷害。");
             yield return new WaitForSeconds(0.35f);
-            onHitCallback?.Invoke();
         }
 
-        // 後搖收招等待
-        yield return new WaitForSeconds(0.3f);
+        // 計算最終傷害並呼叫目標扣血
+        int finalDamage = Mathf.RoundToInt(baseAttack * weatherMultiplier);
+        target.TakeDamage(finalDamage);
+
+        // 傳送純英文戰報（含 Rainy x1.5 加成提示）
+        string buffHint = weatherMultiplier > 1.01f ? $" [BUFF Rainy x{weatherMultiplier:0.0}]" : "";
+        onLogUpdate?.Invoke($"{unitName} used Water Shuriken!{buffHint} Dealt {finalDamage} DMG to {target.UnitName}!");
+
+        // 收招緩衝
+        yield return new WaitForSeconds(0.25f);
     }
 
-    private void LookAtTarget(Vector3 targetPos)
+    // ==========================================
+    // 舊版相容協程（避免既有機制編譯錯誤）
+    // ==========================================
+    public IEnumerator MeleeAttackCoroutine(BattleUnit target, Action onHitCallback)
     {
-        Vector3 lookDir = targetPos - transform.position;
-        lookDir.y = 0;
-        if (lookDir.sqrMagnitude > 0.001f)
+        yield return StartCoroutine(ExecuteNormalAttackInternal(target, 1.0f, null, applyDamageInternally: false, onHitOverride: onHitCallback));
+    }
+
+    public IEnumerator RangedAttackCoroutine(BattleUnit target, GameObject overrideProjectilePrefab, Action onHitCallback)
+    {
+        if (overrideProjectilePrefab != null && waterProjectilePrefab == null)
         {
-            transform.rotation = Quaternion.LookRotation(lookDir);
+            waterProjectilePrefab = overrideProjectilePrefab;
+        }
+        yield return StartCoroutine(ExecuteWaterAttack(target, 1.0f, _ => onHitCallback?.Invoke()));
+    }
+
+    // ==========================================
+    // 移動、朝向與 Animator 輔助工具
+    // ==========================================
+    private IEnumerator MoveToPositionRoutine(Vector3 destination, float speed)
+    {
+        float moveSpeed = Mathf.Max(0.1f, speed);
+        while (Vector3.Distance(transform.position, destination) > 0.05f)
+        {
+            transform.position = Vector3.MoveTowards(transform.position, destination, moveSpeed * Time.deltaTime);
+            yield return null;
+        }
+        transform.position = destination;
+    }
+
+    private void FaceTargetHorizontally(Vector3 targetPosition)
+    {
+        Vector3 dir = targetPosition - transform.position;
+        dir.y = 0f;
+        if (dir.sqrMagnitude > 0.0001f)
+        {
+            transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
         }
     }
 
-    /// <summary>
-    /// 檢查 Animator 是否包含特定參數
-    /// </summary>
-    private static bool HasParameter(Animator anim, string paramName)
+    private void TriggerAnimator(string triggerName)
     {
-        foreach (AnimatorControllerParameter p in anim.parameters)
+        if (animator == null)
         {
-            if (p.name == paramName) return true;
+            return;
         }
-        return false;
+
+        foreach (AnimatorControllerParameter param in animator.parameters)
+        {
+            if (param.name == triggerName && param.type == AnimatorControllerParameterType.Trigger)
+            {
+                animator.SetTrigger(triggerName);
+                return;
+            }
+        }
     }
 }
